@@ -40,6 +40,7 @@ final class Hotspot {
           ssid = unquote(s);
           pass = unquote(p);
           state = "on";
+          android.util.Log.i("Saath", "Quick hotspot on: " + ssid);
           onChange.run();
         }
 
@@ -52,6 +53,7 @@ final class Hotspot {
         @Override
         public void onFailed(int reason) {
           state = "failed";
+          android.util.Log.w("Saath", "Quick hotspot failed, reason " + reason);
           switch (reason) {
             case ERROR_INCOMPATIBLE_MODE: error = "Turn off the normal hotspot (and try turning Wi-Fi off) first."; break;
             case ERROR_TETHERING_DISALLOWED: error = "This phone doesn't allow hotspots right now."; break;

@@ -12,8 +12,10 @@ fail() {
   echo "----- app process: $(adb shell pidof "$PKG" || echo 'not running') -----"
   echo "----- crash log -----"
   adb logcat -d -b crash | tail -80
-  echo "----- recent log -----"
-  adb logcat -d -t 600 | grep -iE "saath|AndroidRuntime|FATAL|softap|hotspot|ActivityManager.*(Killing|died|ANR)" | tail -120
+  echo "----- process deaths -----"
+  adb logcat -d -b events | grep -E "am_(kill|proc_died|crash|anr)" | grep -i saath | tail -20
+  echo "----- app, WebView and system log -----"
+  adb logcat -d | grep -E "Saath|saath|chromium|cr_|Render process|AndroidRuntime|FATAL|lowmemorykiller|lmkd|ActivityManager: (Killing|Process .* has died)" | tail -150
   exit 1
 }
 

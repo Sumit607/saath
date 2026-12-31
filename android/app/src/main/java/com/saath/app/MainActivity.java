@@ -13,6 +13,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -44,6 +45,15 @@ public final class MainActivity extends Activity implements Controller.Ui {
   protected void onCreate(Bundle b) {
     super.onCreate(b);
     c = SaathApp.controller();
+    showScreen();
+    c.setUi(this);
+    handleIntent(getIntent());
+  }
+
+  /** Builds the WebView that draws the app. Called again if its renderer process dies. */
+  @SuppressWarnings("deprecation")
+  @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+  private void showScreen() {
     web = new WebView(this);
     web.setBackgroundColor(0xFF11141F);
     WebSettings s = web.getSettings();
@@ -53,6 +63,19 @@ public final class MainActivity extends Activity implements Controller.Ui {
     s.setAllowFileAccess(true);
     web.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+
+      // Without this, Android kills the whole app (and the party) when the page's renderer crashes.
+      @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+        android.util.Log.w("Saath", "Screen renderer stopped (crashed=" + d.didCrash() + "); rebuilding the screen");
+        if (v == web) {
+          web = null;
+          h.post(() -> {
+            try { v.destroy(); } catch (Exception ignored) {}
+            if (!isFinishing() && !isDestroyed()) showScreen();
+          });
+        }
+        return true;
+      }
     });
     web.addJavascriptInterface(new Bridge(), "Native");
     web.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -66,8 +89,6 @@ public final class MainActivity extends Activity implements Controller.Ui {
     });
     setContentView(web);
     web.loadUrl("file:///android_asset/host/index.html");
-    c.setUi(this);
-    handleIntent(getIntent());
   }
 
   @Override
@@ -108,6 +129,7 @@ public final class MainActivity extends Activity implements Controller.Ui {
   @Override
   @SuppressWarnings("deprecation")
   public void onBackPressed() {
+    if (web == null) { moveTaskToBack(true); return; }
     web.evaluateJavascript("window.saathBack&&window.saathBack()", v -> {
       if (!"true".equals(v)) moveTaskToBack(true); // keep the party running
     });

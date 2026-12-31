@@ -121,6 +121,7 @@ final class Controller {
       server = new HttpServer(this::asset, routes);
       port = server.start();
       running = true;
+      android.util.Log.i("Saath", "Party started: mode " + m + ", port " + port);
       if (m.equals("quick")) hotspot.start(ctx, this::changed);
       PartyService.start(ctx, false);
       acquireLocks();
