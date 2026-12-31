@@ -42,7 +42,7 @@ python tools/e2e/e2e_listeners.py --base http://127.0.0.1:8080 --token AUTOTEST 
 adb shell pidof "$PKG" >/dev/null || fail "The app crashed during the test"
 
 echo "=== Each party mode: network detection and the Invite screen ==="
-for MODE in online own quick; do
+for MODE in online own quick quick quick quick; do
   adb shell am force-stop "$PKG"
   sleep 1
   adb shell am start -n "$ACT" --es automode "$MODE" >/dev/null || fail "App did not start in $MODE mode"
@@ -84,4 +84,6 @@ EOF
   adb shell pidof "$PKG" >/dev/null || fail "The app crashed in $MODE mode"
 done
 
+echo "----- app log (screen rebuilds, hotspot, party starts) -----"
+adb logcat -d | grep -E " Saath|Render process" | tail -40
 echo "Emulator test passed"
