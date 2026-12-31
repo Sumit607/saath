@@ -45,6 +45,7 @@ for MODE in online own quick; do
   sleep 6
   curl -sf "http://127.0.0.1:8080/diag?token=AUTOTEST" >"screens/$MODE.json" || fail "$MODE mode: no network details"
   adb exec-out screencap -p >"screens/$MODE.png"
+  echo "SCREEN-$MODE-BEGIN"; base64 -w0 "screens/$MODE.png"; echo; echo "SCREEN-$MODE-END"
   python - "$MODE" "screens/$MODE.json" <<'EOF' || fail "$MODE mode: network check failed"
 import json, re, sys
 mode, path = sys.argv[1], sys.argv[2]
