@@ -137,8 +137,79 @@ final class Net {
       if (mobile) continue;
       for (String ip : ips) sc.all.add(new Addr(name, ip, score(lname, ip, teth), teth));
     }
+    // Some phones hide interfaces from apps; ask the system's own tools as well.
+    if (sc.all.size() <= 1 || BuildConfig.DEBUG) shellScan(sc, tethered); // debug builds always try, so CI shows whether they work
     if (sc.all.isEmpty()) sc.notes.add("No local network address found");
     return sc;
+  }
+
+  private static final java.util.regex.Pattern IP_LINE = java.util.regex.Pattern.compile("^\\d+:\\s+(\\S+?)\\s+inet\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)");
+  private static final java.util.regex.Pattern IFCONFIG_ADDR = java.util.regex.Pattern.compile("inet (?:addr:)?(\\d+\\.\\d+\\.\\d+\\.\\d+)");
+
+  /** Runs "ip addr" and "ifconfig" and adds any address the Java scan missed. Package-visible for tests. */
+  static void shellScan(Scan sc, List<String> tethered) {
+    String ip = run("ip", "-4", "-o", "addr", "show");
+    int before = sc.all.size();
+    if (ip != null) parseIpAddr(ip, sc, tethered);
+    String ifc = run("ifconfig");
+    if (ifc != null) parseIfconfig(ifc, sc, tethered);
+    sc.notes.add("System tools: ip " + (ip == null ? "not allowed" : "ok") + ", ifconfig " + (ifc == null ? "not allowed" : "ok")
+        + ", found " + (sc.all.size() - before) + " more");
+  }
+
+  static void parseIpAddr(String out, Scan sc, List<String> tethered) {
+    for (String line : out.split("\n")) {
+      java.util.regex.Matcher m = IP_LINE.matcher(line.trim());
+      if (m.find()) add(sc, m.group(1).replaceAll("@.*$", ""), m.group(2), tethered, "ip");
+    }
+  }
+
+  static void parseIfconfig(String out, Scan sc, List<String> tethered) {
+    String iface = null;
+    for (String line : out.split("\n")) {
+      if (line.isEmpty()) continue;
+      if (!Character.isWhitespace(line.charAt(0))) iface = line.split("[\\s:]+")[0];
+      java.util.regex.Matcher m = IFCONFIG_ADDR.matcher(line);
+      if (iface != null && m.find()) add(sc, iface, m.group(1), tethered, "ifconfig");
+    }
+  }
+
+  private static void add(Scan sc, String iface, String ip, List<String> tethered, String how) {
+    String l = iface.toLowerCase(Locale.ROOT);
+    if (ip.startsWith("127.") || ip.startsWith("169.254.") || ip.equals("0.0.0.0") || mobileName(l)) return;
+    for (Addr a : sc.all) if (a.ip.equals(ip)) return;
+    boolean teth = tethered.contains(iface);
+    sc.all.add(new Addr(iface, ip, score(l, ip, teth), teth));
+    sc.notes.add(iface + " " + ip + " (from " + how + ")");
+  }
+
+  /** Output of a system command, or null if it can't run or prints nothing in 2 seconds. */
+  private static String run(String... cmd) {
+    Process p = null;
+    try {
+      p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+      java.io.InputStream in = p.getInputStream();
+      java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+      long end = System.currentTimeMillis() + 2000;
+      byte[] buf = new byte[4096];
+      while (System.currentTimeMillis() < end) {
+        int avail = in.available();
+        if (avail > 0) {
+          int n = in.read(buf, 0, Math.min(buf.length, avail));
+          if (n < 0) break;
+          b.write(buf, 0, n);
+        } else {
+          try { p.exitValue(); break; } catch (IllegalThreadStateException e) { Thread.sleep(20); }
+        }
+      }
+      while (in.available() > 0) { int n = in.read(buf); if (n <= 0) break; b.write(buf, 0, n); }
+      String s = b.toString("UTF-8");
+      return s.contains("inet") ? s : null;
+    } catch (Throwable t) {
+      return null;
+    } finally {
+      if (p != null) p.destroy();
+    }
   }
 
   /** Interfaces Android says this phone is sharing (hotspot, USB tethering). Hidden API, so it may be refused. */
@@ -152,6 +223,8 @@ final class Net {
       if (r instanceof String[]) Collections.addAll(out, (String[]) r);
     } catch (Throwable t) {
       // not allowed on this Android version; the interface scan still works without it
+      Throwable why = t.getCause() != null ? t.getCause() : t;
+      if (notes != null) notes.add("Shared-interface list not available (" + why.getClass().getSimpleName() + ")");
     }
     if (!out.isEmpty() && notes != null) notes.add("Shared interfaces: " + String.join(", ", out));
     return out;

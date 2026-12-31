@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -26,6 +27,7 @@ public final class MainActivity extends Activity implements Controller.Ui {
   private static final int REQ_PERMS = 11, REQ_PROJECTION = 12;
 
   private WebView web;
+  private FrameLayout root;
   private Controller c;
   private final Handler h = new Handler(Looper.getMainLooper());
   private Runnable afterPerms;
@@ -45,6 +47,20 @@ public final class MainActivity extends Activity implements Controller.Ui {
   protected void onCreate(Bundle b) {
     super.onCreate(b);
     c = SaathApp.controller();
+    // Android 15 draws apps behind the status and navigation bars. A WebView ignores its own padding,
+    // so the bars' space is kept free on a plain container around it instead.
+    root = new FrameLayout(this);
+    root.setBackgroundColor(0xFF11141F);
+    root.setOnApplyWindowInsetsListener((v, insets) -> {
+      if (android.os.Build.VERSION.SDK_INT >= 30) {
+        android.graphics.Insets in = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+        v.setPadding(in.left, in.top, in.right, in.bottom);
+        return WindowInsets.CONSUMED;
+      }
+      v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+      return insets.consumeSystemWindowInsets();
+    });
+    setContentView(root);
     showScreen();
     c.setUi(this);
     handleIntent(getIntent());
@@ -70,7 +86,7 @@ public final class MainActivity extends Activity implements Controller.Ui {
         if (v == web) {
           web = null;
           h.post(() -> {
-            try { v.destroy(); } catch (Exception ignored) {}
+            try { root.removeView(v); v.destroy(); } catch (Exception ignored) {}
             if (!isFinishing() && !isDestroyed()) showScreen();
           });
         }
@@ -78,16 +94,7 @@ public final class MainActivity extends Activity implements Controller.Ui {
       }
     });
     web.addJavascriptInterface(new Bridge(), "Native");
-    web.setOnApplyWindowInsetsListener((v, insets) -> {
-      if (android.os.Build.VERSION.SDK_INT >= 30) {
-        android.graphics.Insets in = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-        v.setPadding(in.left, in.top, in.right, in.bottom);
-        return WindowInsets.CONSUMED;
-      }
-      v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-      return insets.consumeSystemWindowInsets();
-    });
-    setContentView(web);
+    root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     web.loadUrl("file:///android_asset/host/index.html");
   }
 
@@ -285,6 +292,8 @@ public final class MainActivity extends Activity implements Controller.Ui {
     @JavascriptInterface public void setOwnHotspot(String ssid, String pass) { h.post(() -> c.setOwnHotspot(ssid, pass)); }
 
     @JavascriptInterface public void setIp(String ip) { h.post(() -> c.setIp(ip)); }
+
+    @JavascriptInterface public void setManualIp(String ip) { h.post(() -> c.setManualIp(ip)); }
 
     @JavascriptInterface public void installUpdate() { h.post(MainActivity.this::installUpdate); }
   }

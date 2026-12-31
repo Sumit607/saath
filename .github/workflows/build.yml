@@ -82,10 +82,10 @@ jobs:
           python-version: '3.12'
       - name: Install headless Chrome
         run: pip install playwright==1.47.0 && python -m playwright install --with-deps chromium
-      - name: Run the app on Android 14 and join it from three browsers
+      - name: Run the app on Android 15 and join it from three browsers
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true

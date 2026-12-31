@@ -68,6 +68,9 @@ final class Controller {
   private volatile boolean tuning;
   private volatile double silentS;
   private volatile String chosenIp; // address the host picked by hand on the Invite tab
+  private volatile String manualIp; // address the host typed in (read from a friend's Wi-Fi details)
+  private volatile Net.Scan lastScan;
+  private volatile long lastScanAt;
   private long lastTick;
 
   private WifiManager.WifiLock wifiLock;
@@ -108,6 +111,7 @@ final class Controller {
       party.setMic(new AndroidMic(ctx));
       party.setListener(this::changed);
       chosenIp = null;
+      manualIp = null;
       final Party p0 = party;
       HttpServer.Routes routes = new HttpServer.Routes() {
         @Override public String dynamicJson(String path, Map<String, String> q) {
@@ -189,7 +193,13 @@ final class Controller {
     NetView v = new NetView();
     v.wifi = Net.wifiIp(ctx);
     if (!running) return v;
-    Net.Scan sc = Net.scan(ctx);
+    long t = System.currentTimeMillis();
+    Net.Scan sc = lastScan;
+    if (sc == null || t - lastScanAt > 1500) { // the screen asks twice a second; scanning that often isn't needed
+      sc = Net.scan(ctx);
+      lastScan = sc;
+      lastScanAt = t;
+    }
     v.notes = sc.notes;
     if (mode.equals("online")) {
       v.ip = v.wifi;
@@ -197,6 +207,8 @@ final class Controller {
     }
     v.cands = Net.hotspotCandidates(sc, v.wifi);
     if (mode.equals("quick") && !"on".equals(hotspot.state)) return v;
+    String typed = manualIp;
+    if (typed != null) { v.ip = typed; return v; }
     String pick = chosenIp;
     if (pick != null) for (Net.Addr a : v.cands) if (a.ip.equals(pick)) { v.ip = pick; return v; }
     if (!v.cands.isEmpty()) v.ip = v.cands.get(0).ip;
@@ -205,7 +217,16 @@ final class Controller {
 
   private String ip() { return net().ip; }
 
+  /** The host typed the address in. Empty clears it. */
+  void setManualIp(String ip) {
+    String s = ip == null ? "" : ip.trim();
+    manualIp = s.matches("^(25[0-5]|2[0-4]\\d|1?\\d?\\d)(\\.(25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}$") ? s : null;
+    if (manualIp != null) chosenIp = null;
+    changed();
+  }
+
   void setIp(String ip) {
+    manualIp = null;
     chosenIp = ip == null || ip.isEmpty() ? null : ip;
     changed();
   }
@@ -547,7 +568,7 @@ final class Controller {
         "version", BuildConfig.VERSION_NAME, "versionCode", BuildConfig.VERSION_CODE, "update", upd,
         "running", r, "mode", mode, "wifiIp", nv.wifi,
         "hotspot", Json.raw(Json.obj("state", hotspot.state, "ssid", hotspot.ssid, "pass", hotspot.pass, "error", hotspot.error, "ageS", hsAge)),
-        "ip", ip, "candidates", cands, "chosenIp", chosenIp, "netNotes", nv.notes, "port", port,
+        "ip", ip, "candidates", cands, "chosenIp", chosenIp, "manualIp", r ? manualIp : null, "netNotes", nv.notes, "port", port,
         "link", r && ip != null ? "http://" + ip + ":" + port + "/j/" + p.token : null,
         "party", r && p != null ? Json.raw(p.snapshotJson()) : null,
         "source", source, "now", now,
