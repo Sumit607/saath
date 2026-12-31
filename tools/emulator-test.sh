@@ -9,8 +9,11 @@ mkdir -p screens
 
 fail() {
   echo "::error::$1"
-  echo "----- logcat -----"
-  adb logcat -d -t 400 | grep -iE "saath|AndroidRuntime|FATAL|ifaddrs|avc:.*com.saath" | tail -120
+  echo "----- app process: $(adb shell pidof "$PKG" || echo 'not running') -----"
+  echo "----- crash log -----"
+  adb logcat -d -b crash | tail -80
+  echo "----- recent log -----"
+  adb logcat -d -t 600 | grep -iE "saath|AndroidRuntime|FATAL|softap|hotspot|ActivityManager.*(Killing|died|ANR)" | tail -120
   exit 1
 }
 
@@ -43,9 +46,16 @@ for MODE in online own quick; do
   adb shell am start -n "$ACT" --es automode "$MODE" >/dev/null || fail "App did not start in $MODE mode"
   wait_server || fail "$MODE mode: the party server never answered"
   sleep 6
-  curl -sf "http://127.0.0.1:8080/diag?token=AUTOTEST" >"screens/$MODE.json" || fail "$MODE mode: no network details"
   adb exec-out screencap -p >"screens/$MODE.png"
   echo "SCREEN-$MODE-BEGIN"; base64 -w0 "screens/$MODE.png"; echo; echo "SCREEN-$MODE-END"
+  got=""
+  for t in 1 2 3 4 5 6; do
+    adb forward tcp:8080 tcp:8080 >/dev/null 2>&1
+    if curl -sf --max-time 5 "http://127.0.0.1:8080/diag?token=AUTOTEST" >"screens/$MODE.json"; then got=1; break; fi
+    echo "  $MODE: network details not answered (try $t), app process: $(adb shell pidof "$PKG" || echo none)"
+    sleep 3
+  done
+  [ -n "$got" ] || fail "$MODE mode: no network details"
   python - "$MODE" "screens/$MODE.json" <<'EOF' || fail "$MODE mode: network check failed"
 import json, re, sys
 mode, path = sys.argv[1], sys.argv[2]
