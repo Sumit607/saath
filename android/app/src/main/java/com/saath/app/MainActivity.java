@@ -78,7 +78,8 @@ public final class MainActivity extends Activity implements Controller.Ui {
 
   private void handleIntent(Intent i) {
     if (i == null) return;
-    if (BuildConfig.DEBUG && i.getBooleanExtra("autotest", false)) h.postDelayed(c::autotest, 1500);
+    String automode = i.getStringExtra("automode");
+    if (BuildConfig.DEBUG && (i.getBooleanExtra("autotest", false) || automode != null)) h.postDelayed(() -> c.autotest(automode), 1500);
     if (i.getBooleanExtra("updated", false)) h.postDelayed(() -> toast("Saath was updated to version " + BuildConfig.VERSION_NAME), 1200);
   }
 
@@ -260,6 +261,8 @@ public final class MainActivity extends Activity implements Controller.Ui {
     @JavascriptInterface public void openHotspotSettings() { h.post(MainActivity.this::openHotspotSettings); }
 
     @JavascriptInterface public void setOwnHotspot(String ssid, String pass) { h.post(() -> c.setOwnHotspot(ssid, pass)); }
+
+    @JavascriptInterface public void setIp(String ip) { h.post(() -> c.setIp(ip)); }
 
     @JavascriptInterface public void installUpdate() { h.post(MainActivity.this::installUpdate); }
   }

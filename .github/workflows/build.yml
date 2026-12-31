@@ -91,6 +91,13 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash tools/emulator-test.sh
+      - name: Keep the screenshots and network details
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screens
+          path: screens/
+          if-no-files-found: ignore
 
   release:
     name: Publish update

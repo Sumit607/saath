@@ -135,6 +135,10 @@ p{margin:0}
 .mic span:nth-child(2n){animation-delay:-.3s}.mic span:nth-child(3n){animation-delay:-.6s}
 @keyframes mic{0%,100%{height:15%}50%{height:90%}}
 @media (prefers-reduced-motion: reduce){.mic span{animation:none;height:50%}}
+.steps-list{margin:0;padding-left:22px;display:grid;gap:5px;font-size:14px}
+.notes{margin:0;padding-left:18px;font-size:12.5px;color:var(--muted);display:grid;gap:3px;word-break:break-all}
+.addr{display:grid;gap:6px}
+.addr small{font-weight:500;opacity:.75}
 .toast{position:fixed;left:16px;right:16px;bottom:90px;background:#F4F5F8;color:#16181D;border-radius:14px;padding:12px 14px;font-weight:600;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:9}
 </style>
 </head>
@@ -168,7 +172,7 @@ const I = {
 
 let S = {};              // last state from the app
 let songs = null;        // music list
-let ui = {screen: 'home', tab: 'invite', confirmEnd: false, query: '', seeking: false, ownSsid: '', ownPass: ''};
+let ui = {screen: 'home', tab: 'invite', confirmEnd: false, query: '', seeking: false, open: {}, draft: null};
 
 /* ---------- native bridge ---------- */
 function call(name, ...args) {
@@ -252,42 +256,63 @@ function partyHTML() {
 
 function inviteHTML() {
   const P = S.party || {};
+  const hs = S.hotspot || {};
+  const cands = S.candidates || [];
   let h = '';
-  if (!S.ip) {
-    if (S.mode === 'quick') {
-      const hs = S.hotspot || {};
-      h += hs.state === 'failed'
-        ? '<div class="note bad"><span><b>Couldn’t start the quick hotspot.</b> ' + esc(hs.error || '') + ' Try “my hotspot” instead: end this party and pick it.</span></div>'
-        : '<div class="note info"><span>Starting the hotspot…</span></div>';
-    } else if (S.mode === 'own') {
-      h += '<div class="card"><h3>Turn on your hotspot</h3><p class="small muted">Open Settings, turn on Mobile hotspot, then come back here. The QR code appears as soon as the hotspot is on.</p><button class="btn primary" data-act="hotspot-settings">Open hotspot settings</button></div>';
-    } else {
-      h += '<div class="note warn"><span><b>This phone isn’t on Wi-Fi.</b> Connect to Wi-Fi, or end the party and start an offline one.</span></div>';
+  if (S.mode === 'online') {
+    if (!S.ip) return '<div class="note warn"><span><b>This phone isn\u2019t on Wi-Fi.</b> Connect to Wi-Fi, or end the party and start an offline one.</span></div>' + netDetailsHTML();
+    h += qrCard('\u2713', 'Scan to join', 'Friends on the same Wi-Fi open the party page', S.link, [['Link', S.link]]);
+  } else if (S.mode === 'quick') {
+    if (hs.state === 'failed') {
+      return '<div class="card"><h3>Couldn\u2019t start the quick hotspot</h3><p class="small muted">' + esc(hs.error || 'Android refused to start it.') + '</p>' +
+        '<ol class="steps-list"><li>Turn off your normal hotspot in Settings if it is on.</li><li>Tap <b>End party</b>, then start an Offline quick hotspot party again.</li><li>Still failing? End the party and pick <b>Offline \u00b7 my hotspot</b> instead.</li></ol></div>' + netDetailsHTML();
     }
-    return h;
-  }
-  const link = S.link;
-  if (S.mode === 'quick' && S.hotspot && S.hotspot.ssid) {
-    h += qrCard('1', 'Join this phone’s Wi-Fi', 'Friends point their camera here first', wifiQR(S.hotspot.ssid, S.hotspot.pass || ''), [['Network', S.hotspot.ssid], ['Password', S.hotspot.pass || '']]);
-    h += qrCard('2', 'Open the party page', 'Then scan this one', link, [['Link', link]]);
-    h += '<div class="note info"><span>This hotspot has no internet, so Android may ask friends “Stay connected?”. They tap yes. If the page won’t open, they turn off mobile data.</span></div>';
-  } else if (S.mode === 'own') {
-    const ssid = S.ownHotspot && S.ownHotspot.ssid, pass = S.ownHotspot && S.ownHotspot.pass;
-    if (ssid) h += qrCard('1', 'Join this phone’s hotspot', 'Friends point their camera here first', wifiQR(ssid, pass || ''), [['Network', ssid], ['Password', pass || '(none)']]);
-    h += qrCard(ssid ? '2' : '✓', 'Open the party page', ssid ? 'Then scan this one' : 'Friends join your hotspot, then scan this', link, [['Link', link]]);
-    h += '<details class="card"><summary class="small" style="cursor:pointer;font-weight:700">' + (ssid ? 'Change the hotspot QR code' : 'Add a QR code for joining your hotspot') + '</summary>' +
-      '<div class="field"><label for="own-ssid">Hotspot name</label><input id="own-ssid" value="' + esc(ssid || '') + '" autocomplete="off"></div>' +
-      '<div class="field"><label for="own-pass">Hotspot password</label><input id="own-pass" value="' + esc(pass || '') + '" autocomplete="off"></div>' +
-      '<button class="btn" data-act="own-save">Save</button><p class="small muted">Find these in Settings › Mobile hotspot. They stay on this phone.</p></details>';
+    if (hs.state !== 'on' || !hs.ssid) {
+      h += '<div class="note info"><span>Starting this phone\u2019s hotspot\u2026</span></div>';
+      if ((hs.ageS || 0) >= 12) h += '<div class="card"><h3>This is taking longer than usual</h3><ol class="steps-list"><li>Turn off your normal hotspot in Settings if it is on.</li><li>Tap <b>End party</b> and start the quick hotspot party again.</li><li>Or end the party and pick <b>Offline \u00b7 my hotspot</b>.</li></ol></div>';
+      return h + netDetailsHTML();
+    }
+    h += qrCard('1', 'Join this phone\u2019s Wi-Fi', 'Friends point their camera here first', wifiQR(hs.ssid, hs.pass || ''), [['Network', hs.ssid], ['Password', hs.pass || '']]);
+    h += S.ip ? qrCard('2', 'Open the party page', 'Then scan this one', S.link, [['Link', S.link]]) : findingHTML(hs.ageS || 0);
+    if (S.ip) h += '<div class="note info"><span>This hotspot has no internet, so Android may ask friends \u201cStay connected?\u201d. They tap yes. If the page won\u2019t open, they turn off mobile data.</span></div>';
   } else {
-    h += qrCard('✓', 'Scan to join', 'Friends on the same Wi-Fi open the party page', link, [['Link', link]]);
+    const own = S.ownHotspot || {};
+    const ssid = ui.draft ? ui.draft.ssid : own.ssid, pass = ui.draft ? ui.draft.pass : own.pass;
+    const savedSsid = own.ssid, savedPass = own.pass;
+    if (savedSsid) h += qrCard('1', 'Join this phone\u2019s hotspot', 'Friends point their camera here first', wifiQR(savedSsid, savedPass || ''), [['Network', savedSsid], ['Password', savedPass || '(none)']]);
+    if (S.ip) h += qrCard(savedSsid ? '2' : '\u2713', 'Open the party page', savedSsid ? 'Then scan this one' : 'Friends join your hotspot, then scan this', S.link, [['Link', S.link]]);
+    else h += '<div class="card"><h3>Turn on your hotspot</h3><ol class="steps-list"><li>Tap <b>Open hotspot settings</b>.</li><li>Turn on <b>Personal hotspot</b> (it may be called Mobile hotspot).</li><li>Come back to Saath. The party page QR code appears by itself.</li></ol><button class="btn primary" data-act="hotspot-settings">Open hotspot settings</button>' +
+      '<p class="small muted">Hotspot already on and still no QR code? Open <b>Network details</b> at the bottom and share a screenshot of it.</p></div>';
+    h += '<details class="card" data-key="own"' + (ui.open.own ? ' open' : '') + '><summary class="small" style="cursor:pointer;font-weight:700">' + (savedSsid ? 'Change the hotspot QR code' : 'Add a QR code for joining your hotspot') + '</summary>' +
+      '<div class="field"><label for="own-ssid">Hotspot name</label><input id="own-ssid" data-input="own" value="' + esc(ssid || '') + '" autocomplete="off"></div>' +
+      '<div class="field"><label for="own-pass">Hotspot password</label><input id="own-pass" data-input="own" value="' + esc(pass || '') + '" autocomplete="off"></div>' +
+      '<button class="btn" data-act="own-save">Save</button><p class="small muted">Find these in Settings \u203a Personal hotspot. They stay on this phone.</p></details>';
   }
-  h += '<div class="row2"><button class="btn" data-act="copy">Copy link</button><button class="btn" data-act="share">Share link</button></div>';
+  if (S.ip) h += '<div class="row2"><button class="btn" data-act="copy">Copy link</button><button class="btn" data-act="share">Share link</button></div>';
   h += '<div class="card"><div class="toggle"><div class="tt"><b>Party PIN</b><span class="small muted">Ask for a 4-digit code before joining</span></div><label class="sw"><input type="checkbox" data-change="pin" aria-label="Party PIN"' + (P.pinRequired ? ' checked' : '') + '><span></span></label></div>' +
     (P.pinRequired ? '<div class="pin">' + esc(P.pin) + '</div>' : '') + '</div>';
-  if (S.ips && S.ips.length > 1) h += '<p class="small muted">Other addresses for this phone: ' + S.ips.filter(x => x !== S.ip).map(esc).join(', ') + '</p>';
+  if (S.mode !== 'online' && S.ip && cands.length > 1) {
+    h += '<details class="card" data-key="addr"' + (ui.open.addr ? ' open' : '') + '><summary class="small" style="cursor:pointer;font-weight:700">Friends\u2019 page won\u2019t open? Try another address</summary><div class="addr">' +
+      cands.map(c => '<button class="btn' + (c.ip === S.ip ? ' primary' : '') + '" data-act="set-ip" data-arg="' + esc(c.ip) + '">' + esc(c.ip) + ' <small>' + esc(c.iface) + '</small></button>').join('') +
+      '</div><p class="small muted">The party page QR code switches to the address you pick.</p></details>';
+  }
+  h += netDetailsHTML();
   h += '<p class="small muted">Friends install nothing. Android and iPhone cameras both open these codes.</p>';
   return h;
+}
+function findingHTML(age) {
+  return '<div class="card"><div class="qr-head"><span class="stepn">2</span><div><h3>Finding the party page address\u2026</h3><span class="small muted">Its QR code appears here as soon as Saath finds it.</span></div></div>' +
+    (age >= 8 ? '<p class="small muted">Still looking. Friends can already join the Wi-Fi with QR code 1. Open <b>Network details</b> below and share a screenshot of it.</p>' : '') + '</div>';
+}
+function netDetailsHTML() {
+  const hs = S.hotspot || {};
+  const modeName = S.mode === 'online' ? 'Online' : S.mode === 'quick' ? 'Offline \u00b7 quick hotspot' : 'Offline \u00b7 my hotspot';
+  const rows = [['App version', S.version || ''], ['Mode', modeName]];
+  if (S.mode === 'quick') rows.push(['Hotspot', (hs.state || 'off') + (hs.error ? ': ' + hs.error : '')]);
+  rows.push(['Wi-Fi address', S.wifiIp || 'not on Wi-Fi'], ['Party address', S.ip ? S.ip + ':' + S.port : 'not found yet']);
+  return '<details class="card" data-key="net"' + (ui.open.net ? ' open' : '') + '><summary class="small" style="cursor:pointer;font-weight:700">Network details</summary>' +
+    '<dl class="kv">' + rows.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>' +
+    '<ul class="notes">' + (S.netNotes || []).map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></details>';
 }
 function qrCard(n, title, sub, data, kv) {
   return '<div class="card qr-card"><div class="qr-head"><span class="stepn">' + n + '</span><div><h3>' + esc(title) + '</h3><span class="small muted">' + esc(sub) + '</span></div></div>' +
@@ -404,7 +429,7 @@ const ACT = {
   'start': m => { call('startParty', m); ui.tab = 'invite'; },
   'end': () => { ui.confirmEnd = true; },
   'end-no': () => { ui.confirmEnd = false; },
-  'end-yes': () => { ui.confirmEnd = false; call('endParty'); },
+  'end-yes': () => { ui.confirmEnd = false; ui.draft = null; ui.open = {}; call('endParty'); },
   'tab': t => { ui.tab = t; if (t === 'music' && songs === null) loadSongs(); },
   'tune': () => call('tune'),
   'check': () => call('check'),
@@ -420,7 +445,8 @@ const ACT = {
   'copy': () => { call('copy', S.link || ''); toast('Link copied'); },
   'share': () => call('shareLink'),
   'hotspot-settings': () => call('openHotspotSettings'),
-  'own-save': () => { const s = $('#own-ssid'), p = $('#own-pass'); call('setOwnHotspot', s ? s.value.trim() : '', p ? p.value : ''); },
+  'own-save': () => { const s = $('#own-ssid'), p = $('#own-pass'); call('setOwnHotspot', s ? s.value.trim() : '', p ? p.value : ''); ui.draft = null; ui.open.own = false; toast('Saved. Friends can scan QR code 1 to join your hotspot.'); },
+  'set-ip': ip => call('setIp', ip),
   'update': () => call('installUpdate')
 };
 document.addEventListener('click', e => {
@@ -438,8 +464,9 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'seek') { ui.seeking = true; const p = $('#pos'); if (p) p.textContent = fmt(+t.value); }
   if (t.dataset && t.dataset.input === 'q') { ui.query = t.value; render(); }
+  if (t.dataset && t.dataset.input === 'own') { const a = $('#own-ssid'), b = $('#own-pass'); ui.draft = {ssid: a ? a.value : '', pass: b ? b.value : ''}; }
 });
-window.addEventListener('popstate', () => {});
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.key) ui.open[d.dataset.key] = d.open; }, true);
 window.saathBack = () => { // Android back button
   if (ui.screen === 'mode') { ui.screen = 'home'; render(); return true; }
   if (ui.screen === 'party' && ui.tab !== 'invite') { ui.tab = 'invite'; render(); return true; }
@@ -448,18 +475,33 @@ window.saathBack = () => { // Android back button
 
 /* ---------- browser preview without the app ---------- */
 function mockNative() {
-  const st = {version: '0.0.0-preview', running: false, wifiIp: '192.168.1.37', source: 'files', perm: {music: true, mic: true}, now: {}, party: {devices: [], pin: '4827'}};
+  const o = Object.assign({cands: [{iface: 'ap0', ip: '192.168.85.1'}, {iface: 'wlan1', ip: '10.44.0.1'}], hotspot: 'on', wifi: '192.168.1.37'}, window.__mock || {});
+  const st = {version: '0.0.0-preview', running: false, wifiIp: o.wifi, source: 'files', perm: {music: true, mic: true}, now: {}, port: 8080,
+    party: {devices: [], pin: '4827'}, candidates: [], netNotes: [], ownHotspot: {ssid: '', pass: ''}, hotspot: {state: 'off'}};
   const push = () => setTimeout(() => window.onNative(JSON.stringify(st)), 0);
+  const pick = () => {
+    if (st.mode === 'online') { st.ip = st.wifiIp; st.candidates = []; }
+    else { st.candidates = o.cands; st.ip = st.mode === 'quick' && st.hotspot.state !== 'on' ? null : (st.chosenIp || (o.cands[0] && o.cands[0].ip) || null); }
+    st.link = st.ip ? 'http://' + st.ip + ':8080/j/ABC123' : null;
+    st.netNotes = o.cands.map(c => c.iface + ' ' + c.ip + ' (up)').concat(o.cands.length ? [] : ['No local network address found']);
+  };
   return {
     state: () => JSON.stringify(st),
     songs: () => JSON.stringify([{id: 'beat', title: 'Sync test beat', artist: 'Built in', dur: 180000}]),
-    startParty: m => { st.running = true; st.mode = m; st.ip = m === 'online' ? '192.168.1.37' : '192.168.43.1'; st.link = 'http://' + st.ip + ':8080/j/ABC123'; st.hotspot = {state: 'on', ssid: 'AndroidShare_1234', pass: 'k8x2m9qp'}; push(); },
+    startParty: m => {
+      st.running = true; st.mode = m; st.chosenIp = null;
+      st.hotspot = m === 'quick' ? {state: 'starting', ageS: 0} : {state: 'off'};
+      pick(); push();
+      if (m === 'quick') setTimeout(() => { st.hotspot = o.hotspot === 'on' ? {state: 'on', ssid: 'AndroidShare_1234', pass: 'k8x2m9qp', ageS: 1} : o.hotspot === 'failed' ? {state: 'failed', error: 'Turn off the normal hotspot first.'} : {state: 'starting', ageS: 20}; pick(); push(); }, 300);
+    },
     endParty: () => { st.running = false; push(); },
+    setIp: ip => { st.chosenIp = ip; pick(); push(); },
+    setOwnHotspot: (a, b) => { st.ownHotspot = {ssid: a, pass: b}; push(); },
     play: () => { st.now = {id: 'beat', title: 'Sync test beat', sub: 'Built in', playing: true, posMs: 0, durMs: 180000}; push(); },
     toggle: () => { st.now.playing = !st.now.playing; push(); }, next: () => {}, prev: () => {}, seek: () => {},
     setSource: s => { st.source = s; push(); }, startCapture: () => { st.capture = {on: true, peak: 0.3, silentS: 0}; push(); }, stopCapture: () => { st.capture = {on: false}; push(); },
     tune: () => {}, check: () => {}, kick: () => {}, setPin: v => { st.party.pinRequired = v === true || v === 'true'; push(); }, setHostSpeaker: () => {},
-    requestMusicPermission: () => {}, copy: () => {}, shareLink: () => {}, openHotspotSettings: () => {}, setOwnHotspot: () => {}, installUpdate: () => {}
+    requestMusicPermission: () => {}, copy: () => {}, shareLink: () => {}, openHotspotSettings: () => {}, installUpdate: () => {}
   };
 }
 

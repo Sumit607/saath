@@ -12,11 +12,15 @@ import android.os.Looper;
 final class Hotspot {
   volatile String state = "off"; // off, starting, on, failed
   volatile String ssid = "", pass = "", error = "";
+  volatile long startedAt;
   private WifiManager.LocalOnlyHotspotReservation reservation;
 
   void start(Context c, Runnable onChange) {
     state = "starting";
     error = "";
+    ssid = "";
+    pass = "";
+    startedAt = System.currentTimeMillis();
     try {
       WifiManager wm = (WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
       wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
@@ -72,6 +76,7 @@ final class Hotspot {
     try { if (reservation != null) reservation.close(); } catch (Exception ignored) {}
     reservation = null;
     state = "off";
+    startedAt = 0;
   }
 
   private static String unquote(String s) {

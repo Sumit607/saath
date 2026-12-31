@@ -17,6 +17,7 @@ import com.saath.core.Party;
 import com.saath.core.PcmSource;
 import com.saath.core.Streamer;
 import com.saath.core.TestBeatSource;
+import com.saath.core.WsConn;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -66,6 +67,7 @@ final class Controller {
   private volatile int playGen;
   private volatile boolean tuning;
   private volatile double silentS;
+  private volatile String chosenIp; // address the host picked by hand on the Invite tab
   private long lastTick;
 
   private WifiManager.WifiLock wifiLock;
@@ -105,7 +107,18 @@ final class Controller {
       party.setHostSink(host);
       party.setMic(new AndroidMic(ctx));
       party.setListener(this::changed);
-      server = new HttpServer(this::asset, party);
+      chosenIp = null;
+      final Party p0 = party;
+      HttpServer.Routes routes = new HttpServer.Routes() {
+        @Override public String dynamicJson(String path, Map<String, String> q) {
+          // debug builds: the emulator test reads what the app sees about its networks
+          if (BuildConfig.DEBUG && path.equals("/diag") && p0.token.equals(q.getOrDefault("token", ""))) return stateJson();
+          return p0.dynamicJson(path, q);
+        }
+
+        @Override public WsConn.Handler onWebSocket(WsConn c, Map<String, String> q) { return p0.onWebSocket(c, q); }
+      };
+      server = new HttpServer(this::asset, routes);
       port = server.start();
       running = true;
       if (m.equals("quick")) hotspot.start(ctx, this::changed);
@@ -164,12 +177,36 @@ final class Controller {
     }
   }
 
-  private String ip() {
-    if (!running) return null;
-    String w = Net.wifiIp(ctx);
-    if (mode.equals("online")) return w;
-    if (mode.equals("quick") && !"on".equals(hotspot.state)) return null;
-    return Net.hotspotIp(w);
+  /** Which address friends should open, plus everything the Network details screen shows. */
+  private static final class NetView {
+    String ip, wifi;
+    List<Net.Addr> cands = new ArrayList<>();
+    List<String> notes = new ArrayList<>();
+  }
+
+  private NetView net() {
+    NetView v = new NetView();
+    v.wifi = Net.wifiIp(ctx);
+    if (!running) return v;
+    Net.Scan sc = Net.scan(ctx);
+    v.notes = sc.notes;
+    if (mode.equals("online")) {
+      v.ip = v.wifi;
+      return v;
+    }
+    v.cands = Net.hotspotCandidates(sc, v.wifi);
+    if (mode.equals("quick") && !"on".equals(hotspot.state)) return v;
+    String pick = chosenIp;
+    if (pick != null) for (Net.Addr a : v.cands) if (a.ip.equals(pick)) { v.ip = pick; return v; }
+    if (!v.cands.isEmpty()) v.ip = v.cands.get(0).ip;
+    return v;
+  }
+
+  private String ip() { return net().ip; }
+
+  void setIp(String ip) {
+    chosenIp = ip == null || ip.isEmpty() ? null : ip;
+    changed();
   }
 
   private void acquireLocks() {
@@ -438,12 +475,15 @@ final class Controller {
     return ip == null ? null : "http://" + ip + ":" + port + "/j/" + party.token;
   }
 
-  /** Debug builds only: start a party and play the test beat, for the automated emulator test. */
-  void autotest() {
+  /** Debug builds only: start a party for the automated emulator test (online mode also plays the test beat). */
+  void autotest(String m) {
     if (running) return;
-    startParty("online", "AUTOTEST");
-    setHostSpeaker(false);
-    play(Library.BEAT.id);
+    String md = m == null || m.isEmpty() ? "online" : m;
+    startParty(md, "AUTOTEST");
+    if (md.equals("online")) {
+      setHostSpeaker(false);
+      play(Library.BEAT.id);
+    }
   }
 
   // ---------- updates ----------
@@ -478,7 +518,11 @@ final class Controller {
   String stateJson() {
     boolean r = running;
     Party p = party;
-    String ip = r ? ip() : null;
+    NetView nv = net();
+    String ip = r ? nv.ip : null;
+    List<Object> cands = new ArrayList<>();
+    for (Net.Addr a : nv.cands) cands.add(Json.raw(Json.obj("iface", a.iface, "ip", a.ip)));
+    long hsAge = hotspot.startedAt == 0 ? 0 : (System.currentTimeMillis() - hotspot.startedAt) / 1000;
     Map<String, Object> now = new java.util.LinkedHashMap<>();
     if (capturing) {
       now.put("id", "app");
@@ -500,9 +544,9 @@ final class Controller {
     Streamer st = streamer;
     return Json.obj(
         "version", BuildConfig.VERSION_NAME, "versionCode", BuildConfig.VERSION_CODE, "update", upd,
-        "running", r, "mode", mode, "wifiIp", Net.wifiIp(ctx),
-        "hotspot", Json.raw(Json.obj("state", hotspot.state, "ssid", hotspot.ssid, "pass", hotspot.pass, "error", hotspot.error)),
-        "ip", ip, "ips", r ? Net.allIps() : new ArrayList<String>(), "port", port,
+        "running", r, "mode", mode, "wifiIp", nv.wifi,
+        "hotspot", Json.raw(Json.obj("state", hotspot.state, "ssid", hotspot.ssid, "pass", hotspot.pass, "error", hotspot.error, "ageS", hsAge)),
+        "ip", ip, "candidates", cands, "chosenIp", chosenIp, "netNotes", nv.notes, "port", port,
         "link", r && ip != null ? "http://" + ip + ":" + port + "/j/" + p.token : null,
         "party", r && p != null ? Json.raw(p.snapshotJson()) : null,
         "source", source, "now", now,
